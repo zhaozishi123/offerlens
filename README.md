@@ -46,7 +46,10 @@ cd frontend && pnpm install && pnpm build && cd ..
 
 ## API
 
-- `GET /api/health` → `{"status":"ok","mode":"live|demo"}`
-- `POST /api/diagnose` `{"resume": "...", "jd": "..."}` → 诊断结果（含 jd_parse / matches / score / action_items）
+- `GET /api/health` → `{"status":"ok","mode":"live|demo","diagnoses": N}`
+- `GET /api/stats` → 数据看板聚合统计（次数、平均分、分数分布、能力项缺失排行、前后提分对比）
+- `POST /api/diagnose` `{"resume": "...", "jd": "...", "session_id": "匿名标识"}` → 诊断结果（含 jd_parse / matches / score / action_items）
 
-隐私：简历仅用于当次诊断，不落库存储。
+隐私：简历与 JD 原文仅用于当次诊断、不落库；SQLite 只存聚合元数据
+（分数、能力项状态、时间、匿名 session 标识），位于 `backend/data/diagnoses.db`（已 gitignore）。
+前端页面右上角「数据看板」可查看统计；同一浏览器内改简历再诊断会自动计算提分幅度。

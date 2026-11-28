@@ -24,10 +24,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import llm, prompts, scoring
+from app import llm, prompts, scoring, store
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("offerlens")
+
+store.init_db()  # 初始化元数据记录表（只存聚合统计，不存原文）
 
 app = FastAPI(title="OfferLens API", version="1.0.0")
 app.add_middleware(
@@ -38,11 +40,19 @@ app.add_middleware(
 class DiagnoseReq(BaseModel):
     resume: str
     jd: str
+    session_id: str = ""   # 匿名标识（如浏览器本地生成的随机串），仅用于前后提分对比
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mode": "live" if llm.has_key() else "demo"}
+    return {"status": "ok", "mode": "live" if llm.has_key() else "demo",
+            "diagnoses": store.count_all()}
+
+
+@app.get("/api/stats")
+def stats():
+    """诊断数据看板（聚合元数据，无原文、无个人信息）。"""
+    return store.get_stats()
 
 
 @app.post("/api/diagnose")
@@ -58,6 +68,7 @@ def diagnose(req: DiagnoseReq):
         from app.rules_demo import rule_diagnose
         result = rule_diagnose(resume, jd)
         result["elapsed"] = round(time.time() - t0, 1)
+        store.record(result, req.session_id, len(resume))
         return result
 
     # ---------- Step 1: JD 能力抽取 ----------
@@ -103,7 +114,7 @@ def diagnose(req: DiagnoseReq):
         action_items = [{"priority": i + 1, "action": a} for i, a in enumerate(
             _fallback_actions(matches))]
 
-    return {
+    result = {
         "mode": "live",
         "jd_parse": _group_jd_parse(matches),
         "matches": matches,
@@ -111,6 +122,8 @@ def diagnose(req: DiagnoseReq):
         "action_items": action_items,
         "elapsed": round(time.time() - t0, 1),
     }
+    store.record(result, req.session_id, len(resume))
+    return result
 
 
 def _looks_anchored(evidence: str, resume: str) -> bool:
